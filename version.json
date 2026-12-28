@@ -1,14 +1,12 @@
 {
-  "version": "1.0.61",
-  "displayVersion": "2.2.0",
-  "buildVersion": "1.0.61",
-  "releaseId": "2026-12-28-musica-220",
+  "version": "1.0.62",
+  "displayVersion": "2.2.1",
+  "buildVersion": "1.0.62",
+  "releaseId": "2026-12-28-musica-221",
   "date": "2026-12-28",
   "critical": false,
   "silent": false,
   "changes": [
-    "Continúa borradores en este dispositivo y revisa horarios ocupados antes de guardar.",
-    "Las notas del servicio quedan separadas del repertorio.",
-    "Ensaya desde el calendario y agrega cantos sin uso a Mi lista desde Estadísticas."
+    "Actualizaciones de seguridad para la aplicación y el lector de PDF."
   ]
 }
