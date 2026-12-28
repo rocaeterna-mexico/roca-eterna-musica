@@ -34,5 +34,5 @@ export function useSongPlan(songs,schedules,schedule) {
   const lyricIndex = useMemo(() => indexLyrics(songs,pdfWords), [songs]);
   const plan = useMemo(() => servicePlan(songs, schedule, latest, passage, lyricIndex),
     [songs, schedule.songs, focusInput, schedule.date, latest, passage, lyricIndex]);
-  return {nearby,latest,plan,passage,lyricIndex};
+  return {nearby,latest,plan,passage,lyricIndex,now};
 }

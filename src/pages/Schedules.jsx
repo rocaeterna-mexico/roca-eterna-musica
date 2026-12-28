@@ -1,3 +1,6 @@
+import { isChristmasSong } from "../services/rotationStats";
+import { RotationFilters, RotationDates, useRotationHistory } from "../components/smart/RotationFilters";
+import { defaultRotation, sortByRotation, matchesRotation } from "../services/rotationFilter";
 import { useSongPlan } from "../hooks/useSongPlan";
 import { RotationHint, RotationHelp } from "../components/smart/RotationHint";
 import { OrderPreview, SongAlternatives } from "./OrderPreview";
@@ -7,7 +10,7 @@ import { doctrines } from "../data/theology";
 ﻿import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useRef } from "react";
-import { isChristmasSong } from "../services/rotationStats";
+
 import { pdf } from "@react-pdf/renderer";
 import { ArrowDown, ArrowUp, CalendarDays, CheckCircle2, ClipboardCheck, Copy, Download, Edit3, Eye, FileText, Music2, Plus, Printer, Search, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/Button";
@@ -119,11 +122,20 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
       target.focus({ preventScroll: true });
     }
   };
-  const [resting, setResting] = useState(false);
+  const [rotation,setRotation]=useState(defaultRotation);
+  const [resultLimit,setResultLimit]=useState(12);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [preview,setPreview] = useState(false);
-  const {nearby,latest,plan,passage,lyricIndex}=useSongPlan(songs,schedules,schedule);
+  const {nearby,latest,plan,passage,lyricIndex,now}=useSongPlan(songs,schedules,schedule);
+  const history=useRotationHistory(songs,schedules,schedule,rotation.scope,now);
+  const eligible=useMemo(()=>songs.filter(song=>song.active!==false && !song.deleted &&
+    matchesRotation(history.scoped.get(song.id),rotation)),[songs,history,rotation]);
+  const filteredPlan=useMemo(()=>{
+    const ids=new Set(eligible.map(song=>song.id));
+    return {...plan,suggestions:plan.suggestions.filter(item=>ids.has(item.song.id))};
+  },[plan,eligible]);
+  useEffect(()=>setResultLimit(12),[rotation,songSearch,schedule.date,schedule.sermonFocus]);
   const guided = Boolean(schedule.sermonFocus?.trim()) && !songSearch.trim();
   const baseline = useRef(JSON.stringify(initialSchedule));
   const conflict = initialSchedule.id && baseline.current !== JSON.stringify(schedules.find(s => s.id === initialSchedule.id));
@@ -139,16 +151,9 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
   const selectedSongIds = new Set((schedule.songs || []).map((song) => song.songId).filter(Boolean));
   const songResults = useMemo(() => {
     const term = normalizeSearchText(songSearch);
-    if (guided) {
-      return plan.suggestions.filter(item => !resting || item.days == null || item.days > 30)
-        .slice(0, 12).map(item => item.song);
-    }
-    const choices = resting ? songs.filter(song => !selectedSongIds.has(song.id) &&
-      (!isChristmasSong(song) || schedule.date?.slice(5,7) === "12" || term) &&
-      (latest.get(song.id)?.days ?? Infinity) > 30)
-      .sort((a,b) => (latest.get(b.id)?.days ?? Infinity) - (latest.get(a.id)?.days ?? Infinity)) : songs;
-    if (!term) return choices.slice(0, 10);
-    return choices.filter((song) => {
+    const choices=guided ? filteredPlan.suggestions.map(item=>item.song) : eligible;
+    const matches=choices.filter(song=>{
+      if (!term) return guided || rotation.period!=="rest" || schedule.date?.slice(5,7)==="12" || !isChristmasSong(song);
       const songText = [
         song.title,
         song.artistOrSource,
@@ -160,8 +165,11 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
         song.internalNotes, song.lyricsText, song.pdfSearchText, song.pdfOcrText, song.pdfText, ...(song.lyricsSections || []).map(s => s.text)
       ].join(" ");
       return normalizeSearchText(songText).includes(term);
-    }).slice(0, 12);
-  }, [songSearch, songs, resting, latest, schedule.songs, schedule.date, guided, plan]);
+    });
+    const sort=!guided && rotation.period==="rest" && rotation.sort==="default" ? "old" : rotation.sort;
+    return sortByRotation(matches,history.scoped,sort);
+  }, [songSearch, eligible, history, rotation, schedule.songs, schedule.date, guided, filteredPlan]);
+
 
   const update = (field, value) => {
     if (field === "songs") { setUndo(schedule.songs); setPreview(false); }
@@ -169,9 +177,9 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
   };
   const [requested,setRequested] = useState(null);
   const total = Math.max(schedule.songs.length+1, requested ?? typicalLength(schedule.serviceType));
-  const canPropose = guided && plan.suggestions.length>0;
+  const canPropose = guided && filteredPlan.suggestions.length>0;
   const reviewing = canPropose && preview;
-  const proposed = reviewing ? proposeOrder(plan,songs,schedule.songs,total,nearby,resting) : [];
+  const proposed = reviewing ? proposeOrder(filteredPlan,songs,schedule.songs,total,nearby) : [];
   const applyProposal = items => {
     update("songs",[...schedule.songs,...items.map(({song})=>songEntry(song))]);
     setPreview(false);
@@ -207,7 +215,6 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
     if (!song) return;
     if ((schedule.songs || []).some((item) => item.songId === song.id)) return;
     update("songs", [...schedule.songs,songEntry(song)]);
-    setSongSearch("");
   };
 
   const updateSong = (index, field, value) => {
@@ -316,8 +323,8 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
         <section data-step="search" tabIndex={-1} className="song-picker min-w-0 rounded-2xl border border-ink/10 bg-white p-3">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-ink">Buscar cantos</h3>
-            <Button variant={resting ? "primary" : "subtle"} aria-pressed={resting} onClick={() => setResting(!resting)}>Más de 30 días o sin registro</Button>
           </div>
+          <RotationFilters value={rotation} onChange={value=>{setRotation(value);setPreview(false);}} count={songResults.length}/>
           <div className="mb-3 space-y-2">
             <Field label="Predicación (opcional)">
               <Input maxLength={600} value={schedule.sermonFocus || ""} placeholder="Efesios 2:8-9, tema o texto"
@@ -347,8 +354,8 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
             {passage?.offlineIndex && <p>Sin conexión al análisis de similitud. Se usan las fichas y el texto.</p>}
             {passage?.text && <p className="mt-2 max-h-32 overflow-auto">{passage.text}</p>}
           </details>}
-          <div className="mt-3 max-h-52 overflow-auto lg:max-h-[max(10rem,calc(100dvh-31rem))] rounded-2xl border border-ink/10 bg-stonewash">
-            {songResults.map((song) => {
+          <div key={JSON.stringify([rotation,songSearch,schedule.date,schedule.sermonFocus])} className="mt-3 max-h-52 overflow-auto lg:max-h-[max(10rem,calc(100dvh-31rem))] rounded-2xl border border-ink/10 bg-stonewash">
+            {songResults.slice(0,resultLimit).map((song) => {
               const alreadyAdded = selectedSongIds.has(song.id);
               const suggestion = guided && plan.suggestions.find(item=>item.song.id===song.id);
               const link = suggestion?.link;
@@ -366,7 +373,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
                   <span>
                     <span className="block font-semibold text-ink">{song.title}</span>
                     {guided && plan.hasMatches && <span className="block text-xs font-semibold text-ink dark:!text-white">{suggestion?.reason}</span>}
-                    {schedule.date && <RotationHint use={latest.get(song.id)} nearby={nearby.get(song.id)} />}
+                    {schedule.date && <RotationDates history={history} scope={rotation.scope} id={song.id} latest={latest} nearby={nearby}/>}
                     <span className="text-xs text-ink/55">{song.mainTheme || "Sin tema"} · {capoText}</span>
                     {getOutstandingSongFollowUps(song.id, schedules, schedule).length ? <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-300">Tiene un pendiente del uso anterior</span> : null}
                   </span>
@@ -388,6 +395,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
                 </div>
               );
             })}
+            {songResults.length>resultLimit && <Button className="w-full" variant="subtle" onClick={()=>setResultLimit(n=>n+20)}>Ver más · {songResults.length-resultLimit} restantes</Button>}
             {!songResults.length && (!guided || plan.hasMatches) ? <p className="p-3 text-sm text-ink/70 dark:!text-white">{guided ? "Sin más coincidencias. Prueba otro tema o busca por título." : "No se encontraron cantos."}</p> : null}
           </div>
           </>}
@@ -437,7 +445,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
                   </Select>
                 </div>}
                 <SongAlternatives entry={song} songs={songs} chosen={selectedSongIds} plan={plan} latest={latest}
-                  nearby={nearby} resting={resting} replace={replacement=>update("songs",
+                  nearby={nearby} eligible={eligible} replace={replacement=>update("songs",
                     schedule.songs.map((entry,i)=>i===index ? songEntry(replacement) : entry))} />
               </div>
             )}

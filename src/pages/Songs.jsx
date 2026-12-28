@@ -1,3 +1,5 @@
+import { RotationFilters, RotationDates, useRotationHistory } from "../components/smart/RotationFilters";
+import { defaultRotation, matchesRotation } from "../services/rotationFilter";
 import { useSelection } from "../hooks/useSelection";
 import { Check, ListPlus } from "lucide-react";
 import { RepertoireConsult } from "./RepertoireConsult";
@@ -550,7 +552,7 @@ export function Songs() {
     smartPreset: "",
     smartPresetLabel: "",
     artist: "",
-    history: ""
+
   });
   const [viewMode, setViewMode] = useState(() => localStorage.getItem("roca-eterna-song-view-mode") || "cards");
   const [editingSong, setEditingSong] = useState(null);
@@ -642,8 +644,13 @@ export function Songs() {
     return () => window.clearInterval(timer);
   }, []);
   const historyToday = todayString(historyNow);
+  const [rotation,setRotation] = useState(defaultRotation);
+  const history = useRotationHistory(songs,schedules,{date:historyToday},rotation.scope,historyNow);
   const realUsageBySong = useMemo(() => getRecordedSongUsage(songs, schedules, historyNow), [songs, schedules, historyNow]);
 
+  const lastSung = song=>rotation.scope || rotation.period ?
+    <RotationDates history={history} scope={rotation.scope} id={song.id}/> :
+    <SongLastSung date={realUsageBySong.get(song.id)?.lastDate} today={historyToday} />;
   const setFilter = (field, value) => setFilters((current) => ({ ...current, [field]: value }));
   const filterByArtist = (artist) => {
     const value = String(artist || "").trim();
@@ -673,9 +680,9 @@ export function Songs() {
     smartPreset: "",
     smartPresetLabel: "",
     artist: "",
-    history: ""
+
   };
-  const clearFilters = () => setFilters(clearFilterValues);
+  const clearFilters = () => {setFilters(clearFilterValues);setRotation(defaultRotation);};
 
   const favKey = "roca:fav:" + (profile?.uid || profile?.email || "demo");
   const [favorites, setFavorites] = useState(() => {
@@ -734,10 +741,7 @@ export function Songs() {
         const matchesKeyChange = !filters.keyChange || (filters.keyChange === "si" ? song.hasKeyChange : !song.hasKeyChange);
         const matchesArtist = !filters.artist || normalizeSearchText(song.artistOrSource) === normalizeSearchText(filters.artist);
         const usageCount = realUsageBySong.get(song.id)?.count || 0;
-        const hasHistory = usageCount > 0;
-        const matchesHistory = !filters.history
-          || (filters.history === "with" && hasHistory)
-          || (filters.history === "without" && !hasHistory);
+        if (!matchesRotation(history.scoped.get(song.id),rotation)) return false;
         const links = linkCompleteness(song);
         const hasLocalPdf = links.localPdf;
         const matchesLocalPdf = !filters.localPdf
@@ -762,15 +766,16 @@ export function Songs() {
           || (filters.smartPreset === "hymns-ready" && categoryText.includes("himno") && song.keynoteReviewStatus === "completado")
           || (filters.smartPreset === "repeated" && usageCount >= 2);
         if (isViewer) return matchesQuery && matchesArtist;
-        return matchesQuery && matchesCategory && matchesMainTheme && matchesOtherTheme && matchesKey && matchesCapo && matchesMusic && matchesKeynote && matchesPdf && matchesSung && matchesFormat && matchesKeyChange && matchesArtist && matchesHistory && matchesLocalPdf && matchesYoutube && matchesSpotify && matchesDriveLink && matchesExternalPdf && matchesMissingLinks && matchesSmartPreset;
+        return matchesQuery && matchesCategory && matchesMainTheme && matchesOtherTheme && matchesKey && matchesCapo && matchesMusic && matchesKeynote && matchesPdf && matchesSung && matchesFormat && matchesKeyChange && matchesArtist && matchesLocalPdf && matchesYoutube && matchesSpotify && matchesDriveLink && matchesExternalPdf && matchesMissingLinks && matchesSmartPreset;
       }).sort((a,b) => {
         if (order === "default") return 0;
         const x = realUsageBySong.get(a.id), y = realUsageBySong.get(b.id);
+        if (order==="az") return a.title.localeCompare(b.title,"es",{sensitivity:"base"});
         const diff = order === "uses" ? (x?.count || 0) - (y?.count || 0) :
-          (order === "recent" ? -1 : 1) * (x?.lastDate || "").localeCompare(y?.lastDate || "");
+          (order === "recent" ? -1 : 1) * (history.scoped.get(a.id)?.date || "").localeCompare(history.scoped.get(b.id)?.date || "");
         return diff || a.title.localeCompare(b.title, "es");
       }),
-    [filters, term, searchIndex, isViewer, realUsageBySong, songs, order, favorites, onlyFav]
+    [filters, term, searchIndex, isViewer, realUsageBySong, songs, order, favorites, onlyFav, history, rotation]
   );
 
   const exportRepertoire = () => {
@@ -960,9 +965,10 @@ export function Songs() {
             <Button variant={onlyFav ? "primary" : "subtle"} aria-label={"Favoritos · " + favorites.size} title="Favoritos" className="!px-3" aria-pressed={onlyFav} onClick={()=>setOnlyFav(!onlyFav)}>{onlyFav ? "★ Favoritos ×" : "★ " + favorites.size}</Button>
           </div>
         </div>
-        <RepertoireConsult songs={songs} schedules={schedules} selection={selection} canEdit={canEdit} initial={new URLSearchParams(location.search).has("consulta")}/>
+        <RotationFilters value={rotation} onChange={setRotation} count={filteredSongs.length} showSort={false}/>
+        <RepertoireConsult initialRotation={{...rotation,sort:order==="uses"?"default":order}} songs={songs} schedules={schedules} selection={selection} canEdit={canEdit} initial={new URLSearchParams(location.search).has("consulta")}/>
         {!isViewer && <details className="mt-2">
-          <summary className="w-fit cursor-pointer py-2 text-sm font-semibold text-ink/70">Filtros {Object.keys(filters).some(k => k !== "query" && filters[k]) && "· activos"}</summary>
+          <summary className="w-fit cursor-pointer py-2 text-sm font-semibold text-ink/70">Más filtros {Object.keys(filters).some(k => k !== "query" && filters[k]) && "· activos"}</summary>
           <div className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <Select value={filters.category} onChange={(event) => setFilter("category", event.target.value)}>
             <option value="">Todas las categorías</option>
@@ -975,11 +981,6 @@ export function Songs() {
           <Select value={filters.artist} onChange={(event) => setFilter("artist", event.target.value)}>
             <option value="">Todos los artistas/fuentes</option>
             {artistOptions.map((artist) => <option key={artist} value={artist}>{artist}</option>)}
-          </Select>
-          <Select value={filters.history} onChange={(event) => setFilter("history", event.target.value)}>
-            <option value="">Historial</option>
-            <option value="with">Con historial</option>
-            <option value="without">Sin historial</option>
           </Select>
             <Select value={filters.key} onChange={(event) => setFilter("key", event.target.value)}>
               <option value="">Todos los tonos</option>
@@ -1061,7 +1062,7 @@ export function Songs() {
           </div>
           <div className="song-view-controls flex flex-wrap items-center gap-2">
             <Select className="!w-auto" aria-label="Orden del repertorio" value={order} onChange={e => setOrder(e.target.value)}>
-              <option value="default">Orden habitual</option><option value="old">Más tiempo sin cantar</option>
+              <option value="default">Orden habitual</option><option value="az">Título A–Z</option><option value="old">Más tiempo sin cantar</option>
               <option value="recent">Más recientes</option><option value="uses">Menos cantados</option>
             </Select>
             <Select aria-label="Vista del repertorio" className="!w-auto" value={compact ? "compact" : isViewer ? "cards" : viewMode}
@@ -1107,7 +1108,7 @@ export function Songs() {
         <div className="divide-y divide-ink/10 overflow-hidden rounded-2xl border border-ink/10 bg-white">
           {filteredSongs.map(song => <div key={song.id} className="flex items-center"><button type="button" onClick={() => navigate("/repertorio/" + song.id)} className="flex w-full items-center gap-3 p-3 text-left hover:bg-brass/10">
             <SongCoverImage song={song} wrapperClassName="h-11 w-11 shrink-0 rounded-xl"/>
-            <div className="min-w-0 flex-1"><strong className="block truncate">{song.title}</strong><SongLastSung date={realUsageBySong.get(song.id)?.lastDate} today={historyToday}/></div>
+            <div className="min-w-0 flex-1"><strong className="block truncate">{song.title}</strong>{lastSung(song)}</div>
             {!isViewer && <strong>{song.keyWithCapo || song.mainKey}</strong>}
           </button>{listButton(song)}</div>)}
         </div>
@@ -1162,7 +1163,7 @@ export function Songs() {
                             ) : (
                               <p className="text-xs text-ink/50">Sin fuente</p>
                             )}
-                            <div className="mt-1"><SongLastSung date={realUsageBySong.get(song.id)?.lastDate} today={historyToday} /></div>
+                            <div className="mt-1">{lastSung(song)}</div>
                             <SearchMatchStrip matches={matchLabels} />
                           </div>
                         </div>
@@ -1238,7 +1239,7 @@ export function Songs() {
                   </div>
                   <div className="flex shrink-0 items-center">{listButton(song)}{favoriteButton(song.id)}{!isViewer ? <span className="rounded-xl bg-ink px-3 py-1 text-sm font-bold text-white">{song.mainKey || "--"}</span> : null}</div>
                 </div>
-                <div className="mt-3"><SongLastSung date={realUsageBySong.get(song.id)?.lastDate} today={historyToday} /></div>
+                <div className="mt-3">{lastSung(song)}</div>
                 <SearchMatchStrip matches={matchLabels} />
                 {!isViewer ? <><div className="mt-4 flex flex-wrap gap-2">
                   {song.category ? <span className="rounded-full bg-ink/7 px-3 py-1 text-xs font-semibold text-ink/60">{song.category}</span> : null}

@@ -1,13 +1,13 @@
 {
-  "version": "1.0.59",
-  "displayVersion": "2.0.4",
-  "buildVersion": "1.0.59",
-  "releaseId": "2026-12-24-musica-204",
-  "date": "2026-12-24",
+  "version": "1.0.60",
+  "displayVersion": "2.1.0",
+  "buildVersion": "1.0.60",
+  "releaseId": "2026-12-28-musica-210",
+  "date": "2026-12-28",
   "critical": false,
   "silent": false,
   "changes": [
-    "Comprobación real del visor de partituras sin conexión.",
-    "Descarga directa de la copia guardada si el visor falla."
+    "Filtra cantos por meses y tipo de servicio sin perder tu selección.",
+    "Al abrir un servicio verás primero su encabezado."
   ]
 }

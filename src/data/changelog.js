@@ -1,7 +1,11 @@
-export const appVersion = "2.0.4";
-export const appBuildVersion = "1.0.59";
+export const appVersion = "2.1.0";
+export const appBuildVersion = "1.0.60";
 
 export const changelog = [
+  {version:"2.1.0",date:"2026-12-28",title:"Rotación por servicio",
+    added:["Filtra por último uso general, miércoles o domingo AM y PM. Elige un intervalo o un mínimo de meses en Programación, Repertorio y Mi lista."],
+    changed:["Los filtros se mantienen al agregar cantos. Las fechas programadas se indican aparte."],
+    fixed:["Abrir servicio desde el calendario lleva al inicio de la página."],pending:[]},
   {version:"2.0.4",date:"2026-12-24",title:"Partituras sin conexión",
     added:["Descargar la copia local cuando el visor no pueda abrir una partitura."],changed:[],fixed:["El indicador sin conexión comprueba el visor y las páginas guardadas antes de confirmar disponibilidad."],pending:[]},
   {version:"2.0.3",date:"2026-12-24",title:"Mantenimiento más fácil",

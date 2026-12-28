@@ -27,9 +27,9 @@ export function OrderPreview({items,count,total,setRequested,nearby,close}) {
   </section>;
 }
 
-export function SongAlternatives({entry,songs,chosen,plan,latest,nearby,resting,replace}) {
+export function SongAlternatives({entry,songs,chosen,plan,latest,nearby,eligible,replace}) {
   const [open,setOpen]=useState(false);
-  const options=open ? alternatives(songs.find(s=>s.id===entry.songId),songs,chosen,plan,latest,nearby,resting) : [];
+  const options=open ? alternatives(songs.find(s=>s.id===entry.songId),eligible,chosen,plan,latest,nearby) : [];
   return <div>
     <button type="button" aria-expanded={open} aria-label={"Cambiar " + entry.titleSnapshot}
       className="min-h-9 text-sm font-semibold text-ink underline underline-offset-4 dark:!text-white" onClick={()=>setOpen(!open)}>

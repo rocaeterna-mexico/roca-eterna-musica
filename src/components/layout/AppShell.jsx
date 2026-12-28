@@ -288,11 +288,14 @@ export function AppShell() {
     localStorage.setItem(sidebarStorageKey, String(sidebarCollapsed));
   }, [sidebarCollapsed]);
 
+  const viewingService = ["/programacion","/musicos"].includes(location.pathname)
+    && new URLSearchParams(location.search).get("view")==="servicio";
   useLayoutEffect(() => {
-    const path = location.pathname;
+    const path = viewingService ? location.pathname+"?view=servicio" : location.pathname;
     activeScrollPath.current = path;
     const shouldReset = consumeRouteScrollReset(path);
-    const target = shouldReset ? 0 : getRouteScroll(path);
+    const target = viewingService || shouldReset ? 0 : getRouteScroll(path);
+    if (viewingService) window.scrollTo({top:0,left:0,behavior:"instant"});
     let cancelled = false;
     let userInterrupted = false;
     let resizeObserver = null;
@@ -333,7 +336,7 @@ export function AppShell() {
       window.removeEventListener("keydown", interruptRestore);
       restoringRouteScroll.current = false;
     };
-  }, [location.pathname]);
+  }, [location.pathname, viewingService]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
