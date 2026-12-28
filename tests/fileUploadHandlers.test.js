@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { generateKeyPairSync } from "node:crypto";
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import pdf from "../api/uploadSongPdfToGithub.js";
 import cover from "../api/uploadSongCoverToGithub.js";
 import practice from "../api/uploadPracticeGuideToGithub.js";
@@ -44,9 +44,9 @@ function setup(t, { role = "admin", existingGuide = {}, existingSong = {}, missi
   const writes = [];
   const tester = "fake-user-" + ++uidCounter;
   const email = "admin@example.invalid";
-  define("apps", [{}]);
-  define("app", () => ({}));
-  define("auth", () => ({ verifyIdToken: async () => ({ uid: tester, email }) }));
+  define("getApps", () => [{}]);
+  define("getApp", () => ({}));
+  define("getAuth", () => ({ verifyIdToken: async () => ({ uid: tester, email }) }));
   const guideRef = {
     get: async () => ({ exists: !!Object.keys(existingGuide).length, data: () => existingGuide }),
     set: async (data) => writes.push(["guide", data]), delete: async () => writes.push(["deleteGuide"])
@@ -64,8 +64,8 @@ function setup(t, { role = "admin", existingGuide = {}, existingSong = {}, missi
     },
     collection(name) { assert.equal(name, "auditLogs"); return { add: async (data) => writes.push(["audit", data]) }; }
   });
-  firestore.FieldValue = { serverTimestamp: () => "timestamp", delete: () => "deleted" };
-  define("firestore", firestore);
+  define("FieldValue", { serverTimestamp: () => "timestamp", delete: () => "deleted" });
+  define("getFirestore", firestore);
   globalThis.fetch = async (url, opts = {}) => {
     calls.push({url, method:opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null,
       headers: opts.headers});

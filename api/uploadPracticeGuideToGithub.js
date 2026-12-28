@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import { createGithubAppUploadToken } from "../server/githubUploadAuth.js";
 import {
   applyCors,
@@ -254,14 +254,14 @@ function guidePayload(body, requester, storagePath, audioUrl, existing = {}) {
     durationSeconds: Math.max(0, Number.isFinite(durationSeconds) ? durationSeconds : 0),
     order: Number.isFinite(order) ? Math.max(0, Math.round(order)) : 0,
     enabled: body.enabled !== false,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.FieldValue.serverTimestamp(),
     updatedBy: requester.uid
   };
 }
 
 async function auditGuide({ actionType, songId, songTitle, guideId, requester, beforeData, afterData }) {
   try {
-    await admin.firestore().collection("auditLogs").add({
+    await admin.getFirestore().collection("auditLogs").add({
       actionType,
       entityType: "practiceGuide",
       entityId: guideId,
@@ -273,7 +273,7 @@ async function auditGuide({ actionType, songId, songTitle, guideId, requester, b
       performedByUid: requester.uid,
       performedByName: requester.displayName,
       performedByEmail: requester.email,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: admin.FieldValue.serverTimestamp()
     });
   } catch (error) {
     console.warn("[practice-guide] No se pudo registrar auditoría.", {
@@ -339,7 +339,7 @@ export default async function handler(request, response) {
     }
     activeUpdates.add(updateKey);
 
-    const songRef = admin.firestore().doc(`songs/${songId}`);
+    const songRef = admin.getFirestore().doc(`songs/${songId}`);
     const songSnapshot = await songRef.get();
     if (!songSnapshot.exists) {
       const error = new Error("El canto ya no existe.");
@@ -428,7 +428,7 @@ export default async function handler(request, response) {
 
     const payload = guidePayload(body, requester, storagePath, rawGithubUrl(config, storagePath), existing);
     if (!guideSnapshot.exists) {
-      payload.createdAt = admin.firestore.FieldValue.serverTimestamp();
+      payload.createdAt = admin.FieldValue.serverTimestamp();
       payload.createdBy = requester.uid;
     }
     try {

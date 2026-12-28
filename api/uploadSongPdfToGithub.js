@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import { checkGithubUploadConnection, getServerUploadToken } from "../server/githubUploadAuth.js";
 
 const DIRECT_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
@@ -15,7 +15,7 @@ const requestBuckets = new Map();
 const activeUploads = new Set();
 
 export function initializeAdmin() {
-  if (admin.apps.length) return admin.app();
+  if (admin.getApps().length) return admin.getApp();
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
@@ -28,7 +28,7 @@ export function initializeAdmin() {
   }
 
   return admin.initializeApp({
-    credential: admin.credential.cert({ projectId, clientEmail, privateKey }),
+    credential: admin.cert({ projectId, clientEmail, privateKey }),
     projectId
   });
 }
@@ -130,8 +130,8 @@ export async function verifyRequester(request, options = {}) {
     throw error;
   }
 
-  const decoded = await admin.auth().verifyIdToken(idToken);
-  const userSnapshot = await admin.firestore().doc(`users/${decoded.uid}`).get();
+  const decoded = await admin.getAuth().verifyIdToken(idToken);
+  const userSnapshot = await admin.getFirestore().doc(`users/${decoded.uid}`).get();
   const user = userSnapshot.data() || {};
   const tokenEmail = String(decoded.email || "").trim().toLowerCase();
   const storedEmail = String(user.email || "").trim().toLowerCase();
@@ -163,7 +163,7 @@ export async function verifyAppCheckIfRequired(request) {
     error.code = "APP_CHECK_REQUIRED";
     throw error;
   }
-  await admin.appCheck().verifyToken(token);
+  await admin.getAppCheck().verifyToken(token);
 }
 
 export function enforceRateLimit(uid = "", namespace = "pdf") {
@@ -458,7 +458,7 @@ async function uploadToGithub({ buffer, fileName, songTitle, config }) {
 async function updateSongMetadata({ songRef, song, requester, fileName, githubResult }) {
   const nowVersion = Date.now();
   const publicPath = `/pdfs/${fileName}`;
-  const timestamp = admin.firestore.FieldValue.serverTimestamp();
+  const timestamp = admin.FieldValue.serverTimestamp();
   const metadata = {
     localPdfPath: publicPath,
     pdfLocalPath: publicPath,
@@ -480,7 +480,7 @@ async function updateSongMetadata({ songRef, song, requester, fileName, githubRe
 
   await songRef.update(metadata);
   try {
-    await admin.firestore().collection("auditLogs").add({
+    await admin.getFirestore().collection("auditLogs").add({
       actionType: "pdf_updated",
       entityType: "song",
       entityId: songRef.id,
@@ -562,7 +562,7 @@ export default async function handler(request, response) {
     }
     activeUploads.add(uploadKey);
 
-    const songRef = admin.firestore().doc(`songs/${songId}`);
+    const songRef = admin.getFirestore().doc(`songs/${songId}`);
     const songSnapshot = await songRef.get();
     if (!songSnapshot.exists) {
       const error = new Error("El canto ya no existe.");

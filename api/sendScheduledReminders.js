@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import { isPlannedSpecial, plannedSongLabel } from "../src/services/plannedSong.js";
 
 const BROADCAST_TOPIC = "roca-eterna-updates";
@@ -7,7 +7,7 @@ const DEFAULT_APP_URL = "https://musica.rocaeternamexico.com.mx";
 const VALID_STATUSES = new Set(["planeado", "listo"]);
 
 function initializeAdmin() {
-  if (admin.apps.length) return admin.app();
+  if (admin.getApps().length) return admin.getApp();
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
@@ -20,7 +20,7 @@ function initializeAdmin() {
   }
 
   return admin.initializeApp({
-    credential: admin.credential.cert({ projectId, clientEmail, privateKey }),
+    credential: admin.cert({ projectId, clientEmail, privateKey }),
     projectId,
     ...(storageBucket ? { storageBucket } : {})
   });
@@ -146,16 +146,16 @@ function notificationIdFor(plannedSong, kind) {
 }
 
 async function reserveDelivery(notificationId) {
-  const ref = admin.firestore().doc(`pushDeliveries/${notificationId}`);
+  const ref = admin.getFirestore().doc(`pushDeliveries/${notificationId}`);
   let reserved = false;
-  await admin.firestore().runTransaction(async (transaction) => {
+  await admin.getFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     const data = snapshot.exists ? snapshot.data() : null;
     if (data?.status === "sent" || data?.status === "partial" || data?.status === "sending") return;
     transaction.set(ref, {
       status: "sending",
       source: "scheduled_reminder",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      updatedAt: admin.FieldValue.serverTimestamp()
     }, { merge: true });
     reserved = true;
   });
@@ -163,14 +163,14 @@ async function reserveDelivery(notificationId) {
 }
 
 async function finishDelivery(notificationId, payload) {
-  await admin.firestore().doc(`pushDeliveries/${notificationId}`).set({
+  await admin.getFirestore().doc(`pushDeliveries/${notificationId}`).set({
     ...payload,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    updatedAt: admin.FieldValue.serverTimestamp()
   }, { merge: true });
 }
 
 async function createInternalNotification(plannedSong, reminder, notificationId, body) {
-  const existing = await admin.firestore()
+  const existing = await admin.getFirestore()
     .collection("notifications")
     .where("pushNotificationId", "==", notificationId)
     .limit(1)
@@ -178,7 +178,7 @@ async function createInternalNotification(plannedSong, reminder, notificationId,
   if (!existing.empty) return false;
 
   const songId = isPlannedSpecial(plannedSong) ? "" : plannedSong.songId || "";
-  await admin.firestore().collection("notifications").add({
+  await admin.getFirestore().collection("notifications").add({
     type: "new_song",
     title: reminder.title,
     message: body,
@@ -200,7 +200,7 @@ async function createInternalNotification(plannedSong, reminder, notificationId,
     createdByUid: "system",
     createdByName: "Recordatorio automático",
     createdByEmail: "",
-    createdAt: admin.firestore.FieldValue.serverTimestamp()
+    createdAt: admin.FieldValue.serverTimestamp()
   });
   return true;
 }
@@ -244,7 +244,7 @@ async function sendReminder(plannedSong, reminder, notificationId, body) {
     }
   };
 
-  const messageId = await admin.messaging().send(message);
+  const messageId = await admin.getMessaging().send(message);
   return { messageId, url };
 }
 
@@ -271,7 +271,7 @@ export default async function handler(request, response) {
   try {
     initializeAdmin();
     const today = todayInTimeZone();
-    const snapshot = await admin.firestore()
+    const snapshot = await admin.getFirestore()
       .collection("plannedNewSongs")
       .where("plannedDate", ">=", today)
       .get();

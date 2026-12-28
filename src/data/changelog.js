@@ -1,7 +1,9 @@
-export const appVersion = "2.2.0";
-export const appBuildVersion = "1.0.61";
+export const appVersion = "2.2.1";
+export const appBuildVersion = "1.0.62";
 
 export const changelog = [
+  {version:"2.2.1",date:"2026-12-28",title:"Actualización de seguridad",
+    added:[],changed:[],fixed:["Actualizaciones de seguridad para la aplicación y el lector de PDF."],pending:[]},
   {version:"2.2.0",date:"2026-12-28",title:"Programación más sencilla",
     added:["Borradores en este dispositivo, aviso de horario ocupado y acceso directo a Ensayar.", "Agrega cantos sin uso a Mi lista desde Estadísticas."],
     changed:["Repertorio reúne los filtros. La revisión del servicio muestra los pendientes concretos."],

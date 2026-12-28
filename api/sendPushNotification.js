@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 
 const allowedTypes = new Set(["new_schedule", "new_song", "updated_schedule", "self_test_data_only", "other"]);
 const BROADCAST_TOPIC = "roca-eterna-updates";
@@ -40,7 +40,7 @@ function withFirestoreTimeout(promise, stage, label) {
 }
 
 function initializeAdmin() {
-  if (admin.apps.length) return admin.app();
+  if (admin.getApps().length) return admin.getApp();
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
@@ -53,7 +53,7 @@ function initializeAdmin() {
   }
 
   return admin.initializeApp({
-    credential: admin.credential.cert({ projectId, clientEmail, privateKey }),
+    credential: admin.cert({ projectId, clientEmail, privateKey }),
     projectId,
     ...(storageBucket ? { storageBucket } : {})
   });
@@ -117,8 +117,8 @@ function environmentDiagnostic() {
     hasProjectId: Boolean(process.env.FIREBASE_PROJECT_ID),
     hasClientEmail: Boolean(process.env.FIREBASE_CLIENT_EMAIL),
     hasPrivateKey: Boolean(process.env.FIREBASE_PRIVATE_KEY),
-    adminInitialized: admin.apps.length > 0,
-    adminProjectId: admin.app().options.projectId || process.env.FIREBASE_PROJECT_ID || ""
+    adminInitialized: admin.getApps().length > 0,
+    adminProjectId: admin.getApp().options.projectId || process.env.FIREBASE_PROJECT_ID || ""
   };
 }
 
@@ -204,7 +204,7 @@ async function verifyRequester(request) {
     error.stage = "verify_id_token";
     throw error;
   }
-  return admin.auth().verifyIdToken(idToken);
+  return admin.getAuth().verifyIdToken(idToken);
 }
 
 async function verifyAppCheckIfRequired(request) {
@@ -219,7 +219,7 @@ async function verifyAppCheckIfRequired(request) {
     });
     return;
   }
-  await admin.appCheck().verifyToken(appCheckToken);
+  await admin.getAppCheck().verifyToken(appCheckToken);
 }
 
 function isMediaSlidesPushRequest(payload = {}) {
@@ -239,7 +239,7 @@ async function checkRole(decoded, payload = {}) {
     .filter(Boolean));
   try {
     const requesterSnap = await withFirestoreTimeout(
-      admin.firestore().doc(`users/${decoded.uid}`).get(),
+      admin.getFirestore().doc(`users/${decoded.uid}`).get(),
       "check_role",
       "Validación de permisos en Firestore"
     );
@@ -312,7 +312,7 @@ async function registerBroadcastTopic(token = "") {
     error.stage = "register_topic";
     throw error;
   }
-  const result = await withTimeout(admin.messaging().subscribeToTopic([token], BROADCAST_TOPIC), "Registro del canal FCM");
+  const result = await withTimeout(admin.getMessaging().subscribeToTopic([token], BROADCAST_TOPIC), "Registro del canal FCM");
   if (result.failureCount > 0) {
     const firstError = result.errors?.[0]?.error;
     throw firstError || new Error("No se pudo registrar el dispositivo en el canal push.");
@@ -324,7 +324,7 @@ async function readPushTokenRegistry() {
   const devices = [];
   let pageToken;
   do {
-    const page = await withTimeout(admin.auth().listUsers(1000, pageToken), "Lectura del registro push");
+    const page = await withTimeout(admin.getAuth().listUsers(1000, pageToken), "Lectura del registro push");
     page.users.forEach((user) => {
       const pushTokens = Array.isArray(user.customClaims?.pushTokens) ? user.customClaims.pushTokens : [];
       pushTokens.forEach((token) => {
@@ -340,13 +340,13 @@ async function readPushTokenRegistry() {
 
 async function upsertPushTokenRegistry(decoded, token, tokenId = "") {
   if (!token) return { saved: false, devices: 0 };
-  const user = await withTimeout(admin.auth().getUser(decoded.uid), "Lectura del usuario push");
+  const user = await withTimeout(admin.getAuth().getUser(decoded.uid), "Lectura del usuario push");
   const currentClaims = user.customClaims || {};
   const currentTokens = Array.isArray(currentClaims.pushTokens)
     ? currentClaims.pushTokens.filter((value) => typeof value === "string" && value.length >= 40 && value !== token)
     : [];
   const pushTokens = [...currentTokens, token].slice(-3);
-  await withTimeout(admin.auth().setCustomUserClaims(decoded.uid, {
+  await withTimeout(admin.getAuth().setCustomUserClaims(decoded.uid, {
     ...currentClaims,
     pushTokens
   }), "Escritura del registro push");
@@ -356,7 +356,7 @@ async function upsertPushTokenRegistry(decoded, token, tokenId = "") {
 async function deactivateDuplicateFirestoreTokens(decoded, token = "") {
   if (!token || !decoded?.uid) return { duplicatesDeactivated: 0 };
   const snap = await withFirestoreTimeout(
-    admin.firestore()
+    admin.getFirestore()
       .collectionGroup("fcmTokens")
       .where("token", "==", token)
       .limit(20)
@@ -375,7 +375,7 @@ async function deactivateDuplicateFirestoreTokens(decoded, token = "") {
       active: false,
       inactiveReason: "same_token_registered_by_another_user",
       replacedByUid: decoded.uid,
-      deactivatedAt: admin.firestore.FieldValue.serverTimestamp()
+      deactivatedAt: admin.FieldValue.serverTimestamp()
     }, { merge: true });
   }));
   return { duplicatesDeactivated };
@@ -383,10 +383,10 @@ async function deactivateDuplicateFirestoreTokens(decoded, token = "") {
 
 async function reserveNotificationSend(notificationId, requesterUid) {
   if (!notificationId) return { reserved: true, duplicate: false };
-  const ref = admin.firestore().doc(`pushDeliveries/${notificationId}`);
-  const now = admin.firestore.FieldValue.serverTimestamp();
+  const ref = admin.getFirestore().doc(`pushDeliveries/${notificationId}`);
+  const now = admin.FieldValue.serverTimestamp();
 
-  return withFirestoreTimeout(admin.firestore().runTransaction(async (transaction) => {
+  return withFirestoreTimeout(admin.getFirestore().runTransaction(async (transaction) => {
     const snap = await transaction.get(ref);
     const previous = snap.data() || {};
     const updatedAtMs = previous.updatedAt?.toMillis?.() || previous.createdAt?.toMillis?.() || 0;
@@ -408,15 +408,15 @@ async function reserveNotificationSend(notificationId, requesterUid) {
 
 async function finishNotificationSend(notificationId, result) {
   if (!notificationId) return;
-  await withFirestoreTimeout(admin.firestore().doc(`pushDeliveries/${notificationId}`).set({
+  await withFirestoreTimeout(admin.getFirestore().doc(`pushDeliveries/${notificationId}`).set({
     status: result.ok && !result.partial ? "sent" : result.sent > 0 ? "partial" : "failed",
     result,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    updatedAt: admin.FieldValue.serverTimestamp()
   }, { merge: true }), "dedupe", "Registro de resultado push");
 }
 
 async function readActiveTokens() {
-  const tokenSnap = await withFirestoreTimeout(admin.firestore()
+  const tokenSnap = await withFirestoreTimeout(admin.getFirestore()
     .collectionGroup("fcmTokens")
     .where("active", "==", true)
     .limit(500)
@@ -469,14 +469,14 @@ async function readSelfTestToken(uid, token, tokenId = "") {
   try {
     if (tokenId) {
       const snap = await withFirestoreTimeout(
-        admin.firestore().doc(`users/${uid}/fcmTokens/${tokenId}`).get(),
+        admin.getFirestore().doc(`users/${uid}/fcmTokens/${tokenId}`).get(),
         "read_tokens",
         "Lectura del token de prueba"
       );
       if (snap.exists) tokenDoc = snap;
     } else {
       const snap = await withFirestoreTimeout(
-        admin.firestore().collection(`users/${uid}/fcmTokens`).get(),
+        admin.getFirestore().collection(`users/${uid}/fcmTokens`).get(),
         "read_tokens",
         "Lectura de tokens de prueba"
       );
@@ -584,7 +584,7 @@ async function sendToTokens(entries, payload) {
           }
         };
       }
-      await withTimeout(admin.messaging().send(message), "Envio FCM directo");
+      await withTimeout(admin.getMessaging().send(message), "Envio FCM directo");
       result.sent += 1;
     } catch (error) {
       result.failed += 1;
@@ -595,7 +595,7 @@ async function sendToTokens(entries, payload) {
         if (entry.ref) {
           await entry.ref.set({
             active: false,
-            invalidatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            invalidatedAt: admin.FieldValue.serverTimestamp(),
             invalidReason: sanitized.code || sanitized.message
           }, { merge: true });
         }
@@ -640,7 +640,7 @@ async function sendToBroadcastTopic(payload) {
       fcmOptions: { link: absoluteAppUrl(payload.url) }
     }
   };
-  const messageId = await withTimeout(admin.messaging().send(message), "Envio FCM por canal");
+  const messageId = await withTimeout(admin.getMessaging().send(message), "Envio FCM por canal");
   return {
     stage: "send_fcm_topic",
     tokensAttempted: 0,
@@ -948,7 +948,7 @@ export default async function handler(request, response) {
         hasProjectId: Boolean(process.env.FIREBASE_PROJECT_ID),
         hasClientEmail: Boolean(process.env.FIREBASE_CLIENT_EMAIL),
         hasPrivateKey: Boolean(process.env.FIREBASE_PRIVATE_KEY),
-        adminInitialized: admin.apps.length > 0,
+        adminInitialized: admin.getApps().length > 0,
         adminProjectId: process.env.FIREBASE_PROJECT_ID || ""
       } : environmentDiagnostic()
     };

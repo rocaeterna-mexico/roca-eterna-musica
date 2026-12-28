@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import {
   applyCors,
   initializeAdmin,
@@ -78,8 +78,8 @@ export default async function handler(request, response) {
     });
     enforceDisconnectRateLimit(requester.uid);
 
-    await admin.firestore().doc(`users/${requester.uid}`).set({
-      lastDisconnectedAt: admin.firestore.FieldValue.serverTimestamp(),
+    await admin.getFirestore().doc(`users/${requester.uid}`).set({
+      lastDisconnectedAt: admin.FieldValue.serverTimestamp(),
       lastDisconnectClientAt: safeString(body.endedAt, 40) || new Date().toISOString(),
       lastDisconnectReason: safeString(body.reason, 60),
       lastSessionDurationMs: safeDuration(body.durationMs)

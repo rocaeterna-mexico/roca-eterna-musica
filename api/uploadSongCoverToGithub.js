@@ -1,4 +1,4 @@
-import admin from "firebase-admin";
+import { admin } from "../server/firebaseAdmin.js";
 import {
   applyCors,
   encodeGithubPath,
@@ -197,7 +197,7 @@ async function deleteGithubCover({ config, repoPath, songTitle }) {
 
 async function auditCover({ actionType, songRef, song, requester, beforeData, afterData }) {
   try {
-    await admin.firestore().collection("auditLogs").add({
+    await admin.getFirestore().collection("auditLogs").add({
       actionType,
       entityType: "song",
       entityId: songRef.id,
@@ -208,7 +208,7 @@ async function auditCover({ actionType, songRef, song, requester, beforeData, af
       performedByUid: requester.uid,
       performedByName: requester.displayName,
       performedByEmail: requester.email,
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
+      createdAt: admin.FieldValue.serverTimestamp()
     });
   } catch (error) {
     console.warn("[cover-upload] No se pudo registrar auditoría.", {
@@ -219,7 +219,7 @@ async function auditCover({ actionType, songRef, song, requester, beforeData, af
 }
 
 function coverFieldsToDelete() {
-  const remove = admin.firestore.FieldValue.delete();
+  const remove = admin.FieldValue.delete();
   return {
     coverImagePath: remove,
     coverFileName: remove,
@@ -280,7 +280,7 @@ export default async function handler(request, response) {
     }
     activeCoverUpdates.add(updateKey);
 
-    const songRef = admin.firestore().doc(`songs/${songId}`);
+    const songRef = admin.getFirestore().doc(`songs/${songId}`);
     const snapshot = await songRef.get();
     if (!snapshot.exists) {
       const error = new Error("El canto ya no existe.");
@@ -302,7 +302,7 @@ export default async function handler(request, response) {
         songTitle: song.title || body.songTitle || songId
       });
       const version = Date.now();
-      const timestamp = admin.firestore.FieldValue.serverTimestamp();
+      const timestamp = admin.FieldValue.serverTimestamp();
       const metadata = {
         coverImagePath: `/covers/${fileName}`,
         coverFileName: fileName,
@@ -372,7 +372,7 @@ export default async function handler(request, response) {
         songTitle: song.title || songId
       });
     }
-    await songRef.update({ ...coverFieldsToDelete(), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    await songRef.update({ ...coverFieldsToDelete(), updatedAt: admin.FieldValue.serverTimestamp() });
     await auditCover({
       actionType: deleteMode === "delete" ? "song_cover_deleted" : "song_cover_unlinked",
       songRef,
