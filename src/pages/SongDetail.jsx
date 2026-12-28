@@ -13,7 +13,7 @@ import { SongCoverBackdrop, SongCoverImage, songCoverAccentStyle } from "../comp
 import { SongExternalLinks } from "../components/ui/SongExternalLinks";
 import { useAuth } from "../hooks/useAuth";
 import { useMusicData } from "../hooks/useMusicData";
-import { formatDate, getCurrentOrNextSchedule, getServiceDisplayLabel } from "../services/dateUtils";
+import { formatDate } from "../services/dateUtils";
 import { testPublicPdfPath } from "../services/publicPdfTools";
 import {
   getSongExternalChordsUrl,
@@ -53,7 +53,7 @@ export function SongDetail() {
   const navigate = useNavigate();
   const { canEdit, canDelete, profile } = useAuth();
   const isViewer = profile?.role === "viewer";
-  const { songs, schedules, plannedNewSongs = [], themes, duplicateSong, deleteSong, saveSchedule, saveSong, settings, logAuditEvent } = useMusicData();
+  const { songs, schedules, plannedNewSongs = [], themes, duplicateSong, deleteSong, saveSong, settings } = useMusicData();
   const [largeLyrics, setLargeLyrics] = useState(false);
   const [showPdf, setShowPdf] = useState(false);
   const [pdfTest, setPdfTest] = useState(null);
@@ -94,66 +94,6 @@ export function SongDetail() {
 
   const copyPdf = async () => {
     if (pdfUrl) await navigator.clipboard?.writeText(pdfUrl);
-  };
-
-  const scheduleSongEntry = () => ({
-    songId: song.id,
-    titleSnapshot: song.title,
-    keySnapshot: song.keyWithCapo || song.mainKey || "",
-    pdfUrl,
-    notes: song.internalNotes || ""
-  });
-
-  const nextNormalService = () => {
-    const options = [];
-    const now = new Date();
-    for (let offset = 0; offset < 14; offset += 1) {
-      const date = new Date(now);
-      date.setDate(now.getDate() + offset);
-      const weekday = date.getDay();
-      const day = date.toISOString().slice(0, 10);
-      if (weekday === 3) options.push({ date: day, serviceType: "miercoles-oracion", serviceLabel: "Miércoles de oración", time: "19:00" });
-      if (weekday === 0) {
-        options.push({ date: day, serviceType: "domingo-manana", serviceLabel: "Domingo mañana", time: "11:00" });
-        options.push({ date: day, serviceType: "domingo-tarde", serviceLabel: "Domingo tarde", time: "17:00" });
-      }
-    }
-    return options.find((option) => new Date(`${option.date}T${option.time}`) > now) || options[0];
-  };
-
-  const addToNextSchedule = async () => {
-    const nextSchedule = getCurrentOrNextSchedule(schedules);
-    if (nextSchedule) {
-      if ((nextSchedule.songs || []).some((item) => item.songId === song.id)) {
-        alert("Este canto ya está en la siguiente programación.");
-        return;
-      }
-      const label = `${getServiceDisplayLabel(nextSchedule)} · ${formatDate(nextSchedule.date)} · ${nextSchedule.time || ""}`;
-      if (!confirm(`Agregar este canto a la siguiente programación: ${label}`)) return;
-      await saveSchedule({ ...nextSchedule, songs: [...(nextSchedule.songs || []), scheduleSongEntry()] });
-      await logAuditEvent?.({
-        actionType: "update",
-        entityType: "schedule",
-        entityId: nextSchedule.id,
-        entityName: nextSchedule.serviceLabel || nextSchedule.date,
-        summary: `Canto agregado a programación: ${song.title}`
-      });
-      alert("Canto agregado a la siguiente programación.");
-      return;
-    }
-
-    const service = nextNormalService();
-    if (!confirm(`No hay programaciones futuras. ¿Crear ${service.serviceLabel} para ${formatDate(service.date)} con este canto incluido?`)) return;
-    await saveSchedule({
-      ...service,
-      type: service.serviceLabel,
-      leader: "",
-      songs: [scheduleSongEntry()],
-      generalNotes: "",
-      status: "confirmed"
-    });
-    alert("Se creó la siguiente programación normal con este canto incluido.");
-    navigate("/programacion");
   };
 
   const removeCurrentSong = async () => {

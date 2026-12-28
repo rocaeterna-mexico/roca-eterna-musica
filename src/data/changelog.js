@@ -1,7 +1,11 @@
-export const appVersion = "2.1.0";
-export const appBuildVersion = "1.0.60";
+export const appVersion = "2.2.0";
+export const appBuildVersion = "1.0.61";
 
 export const changelog = [
+  {version:"2.2.0",date:"2026-12-28",title:"Programación más sencilla",
+    added:["Borradores en este dispositivo, aviso de horario ocupado y acceso directo a Ensayar.", "Agrega cantos sin uso a Mi lista desde Estadísticas."],
+    changed:["Repertorio reúne los filtros. La revisión del servicio muestra los pendientes concretos."],
+    fixed:["Duplicar permite elegir la fecha antes de guardar. Las notas del servicio ya no modifican las del repertorio."],pending:[]},
   {version:"2.1.0",date:"2026-12-28",title:"Rotación por servicio",
     added:["Filtra por último uso general, miércoles o domingo AM y PM. Elige un intervalo o un mínimo de meses en Programación, Repertorio y Mi lista."],
     changed:["Los filtros se mantienen al agregar cantos. Las fechas programadas se indican aparte."],

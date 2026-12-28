@@ -112,13 +112,13 @@ function Consultation({initialRotation,songs,schedules,selection,startList,canEd
   </div>;
 }
 
-export function RepertoireConsult({initialRotation,songs,schedules,selection,canEdit,initial=false}) {
-  const [open,setOpen]=useState(initial);
-  const [startList,setStartList]=useState(false);
+export function RepertoireConsult({initialRotation,songs,schedules,selection,canEdit,initial=false,initialList=false}) {
+  const [open,setOpen]=useState(initial || initialList);
+  const [startList,setStartList]=useState(initialList);
   return <>
     <Button variant="secondary" className="mt-3 w-full sm:w-auto" onClick={()=>{setStartList(false);setOpen(true);}}><BookOpen size={17}/>Consultar por pasaje</Button>
     {!open && selection.saved.ids.length>0 && <Button className="mt-3 sm:ml-2" onClick={()=>{setStartList(true);setOpen(true);}}>Mi lista · {selection.saved.ids.length}</Button>}
-    <Modal open={open} title="Cantos por pasaje" centered onClose={()=>setOpen(false)}
+    <Modal open={open} title="Selección de cantos" centered onClose={()=>setOpen(false)}
       panelClassName="flex h-[87dvh] flex-col" contentClassName="flex min-h-0 flex-1 flex-col">
       {open && <Consultation initialRotation={initialRotation} songs={songs} schedules={schedules} selection={selection} startList={startList} canEdit={canEdit}/>}
     </Modal>

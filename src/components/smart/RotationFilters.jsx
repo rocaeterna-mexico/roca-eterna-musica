@@ -15,7 +15,7 @@ export function useRotationHistory(songs,schedules,current,scope,now){
     [songs,schedules,current.id,current.date,current.time,scope,now]);
 }
 
-export function RotationFilters({value,onChange,count,showSort=true}) {
+export function RotationFilters({value,onChange,count,showSort=true,children,moreActive=false}) {
   const {scope,period,sort,longer}=value;
   const range=dayRange(value);
   const update=patch=>onChange({...value,...patch});
@@ -23,7 +23,7 @@ export function RotationFilters({value,onChange,count,showSort=true}) {
   const summary=[serviceNames[scope],period && periods.find(([v])=>v===period)?.[1]+(longer && period!=="12"?" o más":""),showSort && sortLabel].filter(Boolean).join(" · ");
   return <details className="my-2 rounded-xl border border-ink/10 px-3 text-sm text-ink dark:border-white/15 dark:!text-white">
     <summary className="cursor-pointer py-3 font-semibold">
-      <SlidersHorizontal size={15} className="mr-2 inline"/>Filtros de rotación
+      <SlidersHorizontal size={15} className="mr-2 inline"/>{children ? "Filtros de rotación, tema y tono" : "Filtros de rotación"}{moreActive && " · activos"}
       {summary && <span className="mt-1 block text-xs font-medium">{summary} · {count} {count===1?"canto":"cantos"}</span>}
     </summary>
     <div className="grid gap-2 pb-3">
@@ -48,9 +48,10 @@ export function RotationFilters({value,onChange,count,showSort=true}) {
       </Select>}
       <div className="flex items-center justify-between gap-3 text-xs">
         <span>Solo servicios terminados. Se excluye Jóvenes.</span>
-        {summary && <button type="button" className="py-2 font-semibold underline" onClick={()=>onChange(defaultRotation)}>Limpiar</button>}
+        {summary && !children && <button type="button" className="py-2 font-semibold underline" onClick={()=>onChange(defaultRotation)}>Limpiar</button>}
       </div>
     </div>
+    {children}
   </details>;
 }
 

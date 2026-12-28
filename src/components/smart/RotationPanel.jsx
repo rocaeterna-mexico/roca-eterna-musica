@@ -1,3 +1,6 @@
+import { useSelection } from "../../hooks/useSelection";
+import { useMusicData } from "../../hooks/useMusicData";
+import { useAuth } from "../../hooks/useAuth";
 import { Modal } from "../ui/Modal";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -181,6 +184,9 @@ export function RotationPanel({ summary, now, themeFilter, onSelectTheme, nextSc
     }
     return [...byTheme.values()].sort((a,b) => b.uses-a.uses);
   },[rows]);
+  const {profile}=useAuth();
+  const {songs}=useMusicData();
+  const selection=useSelection(profile,songs);
   const [frequency,setFrequency] = useState("all");
   const { monthly, monthlyServices, monthKeys, monthlyRepeats } = summary;
   const [cell,setCell]=useState(null);
@@ -242,11 +248,19 @@ export function RotationPanel({ summary, now, themeFilter, onSelectTheme, nextSc
             <option value="desc">Más cantados</option><option value="asc">Menos cantados</option>
           </select>}
         </div>
+        {frequency==="unused" && <div className="my-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>Selecciona cantos para una próxima programación.</span>
+          {selection.saved.ids.length>0 && selection.available && <Link className="py-2 font-semibold underline" to="/repertorio?lista=1">Abrir mi lista · {selection.saved.ids.length}</Link>}
+          {!selection.available && <span role="alert">Este dispositivo no pudo guardar la lista.</span>}
+        </div>}
         <p className="my-2 text-xs text-ink/65" role="status">{heatRows.length} de {rows.length} cantos. Toca una cifra para ver los servicios del mes. Cada servicio cuenta una vez. El tono más intenso indica tres o más usos. Un guion indica cero.</p>
         <div className="max-h-96 overflow-auto">
           <table className="w-full text-sm"><thead className="sticky top-0 z-10 bg-white"><tr><th className="sticky left-0 bg-white px-2 text-left">Canto</th><th className="px-2">Total</th>{monthKeys.map(m => <th className="p-2" key={m}>{m.slice(5)}/{m.slice(2,4)}</th>)}</tr></thead>
             <tbody>{heatRows.slice(0,allRows ? undefined : 10).map(({song,count,lastSchedule,latest}) => <tr key={song.id}>
               <th className="sticky left-0 min-w-32 max-w-36 break-words bg-white p-2 text-left sm:max-w-56"><Link className="hover:underline" to={songPath(song)}>{song.title}</Link>
+                {frequency==="unused" && <button type="button" className="block min-h-10 text-xs font-semibold underline"
+                  aria-label={"Mi lista · "+song.title} aria-pressed={selection.saved.ids.includes(song.id)}
+                  onClick={()=>selection.toggle(song.id)}>{selection.saved.ids.includes(song.id) ? "✓ En mi lista" : "+ Mi lista"}</button>}
                 <span className="block text-xs font-normal text-ink/65">{normalizeThemeName(song.mainTheme)}{hasKeynoteReady(song) ? " · Keynote listo" : ""}</span>
                 <span className="block text-xs font-normal text-ink/65">{lastSchedule ? formatSongLastSung(lastSchedule.date,today) : latest ? "Historial · "+formatSongLastSung(latest.date,today) : "Sin historial"}</span>
               </th>

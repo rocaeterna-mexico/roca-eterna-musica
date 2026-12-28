@@ -16,7 +16,7 @@ import { PlannedSongBadge } from "../components/ui/PlannedSongBadge";
 import { SortableList, SortableHandle } from "../components/ui/SortableList";
 import { RecommendationCard } from "../components/smart/RecommendationCard";
 import { ScoreBadge } from "../components/smart/ScoreBadge";
-import { ServiceReviewPanel } from "../components/smart/ServiceReviewPanel";
+import { ServiceIssues } from "../components/smart/ServiceIssues";
 import { SongFollowUpNotice } from "../components/smart/SongFollowUpNotice";
 import { SongCoverBackdrop, SongCoverImage, songCoverAccentStyle } from "../components/song/SongCoverArtwork";
 import { SongNameLink } from "../components/ui/SongNameLink";
@@ -308,6 +308,14 @@ export function MusicianView({ mediaMode = false }) {
     () => buildServiceSongs(selectedSchedule, songs, settings.keyPreference || "sharps"),
     [selectedSchedule, songs, settings.keyPreference]
   );
+  useEffect(()=>{
+    if (searchParams.get("ensayar")!=="1" || selectedSchedule?.id!==searchParams.get("schedule") ||
+        !serviceSongs.length || !rehearsal.current) return;
+    rehearsal.current.openSong(0);
+    const next=new URLSearchParams(searchParams);
+    next.delete("ensayar");
+    setSearchParams(next,{replace:true});
+  },[searchParams,selectedSchedule?.id,serviceSongs.length,setSearchParams]);
   const pdfSignature=JSON.stringify(serviceSongs.map(s=>[s.songId,s.localPdfPath,s.pdfVersion]));
   const downloadServiceSheet = async () => {
     setPrintingSheet(true);
@@ -685,12 +693,7 @@ export function MusicianView({ mediaMode = false }) {
         ) : null}
         {selectedSchedule ? (
           <>
-        {serviceReview && !isViewer && (
-          <details key={selectedSchedule.id} className="mt-3 border-t border-ink/10 pt-2 dark:border-white/10">
-            <summary className="cursor-pointer py-1 text-sm font-semibold text-ink">Preparación · {Math.round(serviceReview.score)}%</summary>
-            <ServiceReviewPanel review={serviceReview} compact />
-          </details>
-        )}
+        {!isViewer && <ServiceIssues key={selectedSchedule.id} review={serviceReview} />}
 
         {selectedIsSpecial ? (
           <div className="mt-4 rounded-3xl border border-brass/25 bg-brass/10 p-4">

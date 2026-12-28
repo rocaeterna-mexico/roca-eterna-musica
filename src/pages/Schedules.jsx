@@ -21,7 +21,8 @@ import { Modal } from "../components/ui/Modal";
 import { PlannedSongBadge } from "../components/ui/PlannedSongBadge";
 import { SortableList, SortableHandle } from "../components/ui/SortableList";
 import { SongNameLink } from "../components/ui/SongNameLink";
-import { ServiceReviewPanel } from "../components/smart/ServiceReviewPanel";
+import { ServiceIssues } from "../components/smart/ServiceIssues";
+import { draftFields, draftPrefix, draftVersion, occupiedService, readDrafts, scheduleCopy, serviceSlot } from "../services/scheduleEditing";
 import { ServiceFollowUpPanel } from "../components/smart/ServiceFollowUpPanel";
 import { SongFollowUpNotice } from "../components/smart/SongFollowUpNotice";
 import { SongCoverImage } from "../components/song/SongCoverArtwork";
@@ -78,7 +79,7 @@ function newProgram(date,settings) {
 
 const dateWeekday = (date) => (date ? new Date(`${date}T00:00:00`).getDay() : null);
 
-function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, onCancel, fromList }) {
+function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, onCancel, fromList, resume, onOpenExisting }) {
   const serviceOptions = useMemo(() => getServiceTypeOptions(settings), [settings]);
   const worshipLeaders = useMemo(() => [...getWorshipLeaderOptions(settings), "Otro"], [settings]);
   const getService = (value) => serviceOptions.find((item) => item.value === value) || serviceOptions[0];
@@ -96,21 +97,24 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
     serviceType: hasInitialService ? initialSchedule.serviceType : initialService.value,
     serviceLabel: initialSchedule?.serviceLabel || initialService.label,
     time: initialSchedule?.time || initialService.time,
-    isSpecialService: initialSchedule?.isSpecialService ?? isSpecialService(initialSchedule || { serviceType: initialService.value })
+    isSpecialService: initialSchedule?.isSpecialService ?? isSpecialService(initialSchedule || { serviceType: initialService.value }),
+    ...resume?.data
   }));
-  const initialLeaderChoice = worshipLeaders.includes(initialSchedule?.leader) ? initialSchedule.leader : initialSchedule?.leader ? "Otro" : "";
+  const initialLeaderChoice = worshipLeaders.includes(schedule.leader) ? schedule.leader : schedule.leader ? "Otro" : "";
   const [leaderChoice, setLeaderChoice] = useState(initialLeaderChoice);
-  const [manualLeader, setManualLeader] = useState(initialLeaderChoice === "Otro" ? initialSchedule?.leader || "" : "");
+  const [manualLeader, setManualLeader] = useState(initialLeaderChoice === "Otro" ? schedule.leader || "" : "");
   const [songSearch, setSongSearch] = useState("");
   const { profile } = useAuth();
-  const draftKey = "roca:plan:" + (profile?.uid || profile?.email || "demo") + ":" + (initialSchedule.id || (fromList ? "selection:"+fromList : "new"));
+  const [draftKey] = useState(() => resume?.key || draftPrefix(profile?.uid || profile?.email || "demo") +
+    (globalThis.crypto?.randomUUID?.() || Date.now()+"-"+Math.random()));
   const check=useMemo(()=>schedule.date && schedule.songs.length ? reviewServiceSchedule(schedule,songs,schedules) : null,[schedule,songs,schedules]);
   const initial = useRef(schedule);
-  const [draft, setDraft] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem(draftKey)); } catch { return null; }
-  });
-  const [planExtra,setPlanExtra]=useState(false);
-  const [savedHere, setSavedHere] = useState(false);
+  const [planExtra,setPlanExtra]=useState(resume?.planExtra || false);
+  const [savedHere,setSavedHere]=useState(Boolean(resume));
+  const [storageError,setStorageError]=useState(false);
+  const [remoteClash,setRemoteClash]=useState(null);
+  useEffect(()=>setRemoteClash(null),[schedule.date,schedule.time]);
+  const published = useRef(false);
   const [undo, setUndo] = useState(null);
   const editorBody = useRef(null);
   const jumpTo = section => {
@@ -137,16 +141,23 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
   },[plan,eligible]);
   useEffect(()=>setResultLimit(12),[rotation,songSearch,schedule.date,schedule.sermonFocus]);
   const guided = Boolean(schedule.sermonFocus?.trim()) && !songSearch.trim();
-  const baseline = useRef(JSON.stringify(initialSchedule));
-  const conflict = initialSchedule.id && baseline.current !== JSON.stringify(schedules.find(s => s.id === initialSchedule.id));
+  const baseline = useRef(draftVersion(initialSchedule));
+  const live = schedules.find(s => s.id === initialSchedule.id);
+  const conflict = initialSchedule.id && (!live || baseline.current !== draftVersion(live));
   useEffect(() => {
-    if (schedule === initial.current || draft || saving) return;
+    if (published.current || saving || (schedule === initial.current && !fromList && !planExtra && !savedHere)) return;
     try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ data: schedule, base: baseline.current }));
+      localStorage.setItem(draftKey, JSON.stringify({
+        data: draftFields(schedule), base: initialSchedule.id ? baseline.current : "", changed: Date.now(), planExtra
+      }));
       setSavedHere(true);
-    } catch { setSavedHere(false); }
-  }, [schedule, draft, draftKey, saving]);
+      setStorageError(false);
+    } catch { setStorageError(true); }
+  }, [schedule, draftKey, saving, fromList, planExtra, resume, savedHere, initialSchedule.id]);
   const service = getService(schedule.serviceType);
+  const slot = serviceSlot(schedule);
+  const collision = !saving && (!initialSchedule.id || slot !== serviceSlot(initialSchedule))
+    ? occupiedService(schedule,schedules) || occupiedService(schedule,[remoteClash]) : null;
   const wrongDay = schedule.date && service.weekday !== null && dateWeekday(schedule.date) !== service.weekday;
   const selectedSongIds = new Set((schedule.songs || []).map((song) => song.songId).filter(Boolean));
   const songResults = useMemo(() => {
@@ -172,7 +183,10 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
 
 
   const update = (field, value) => {
-    if (field === "songs") { setUndo(schedule.songs); setPreview(false); }
+    if (field === "songs") {
+      setUndo(schedule.songs);
+      setPreview(false);
+    }
     setSchedule(current => ({ ...current, [field]: value }));
   };
   const [requested,setRequested] = useState(null);
@@ -238,14 +252,19 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
     const nextService = getService(schedule.serviceType);
     const special = Boolean(nextService.special || nextService.value === "especial");
     const label = special ? schedule.serviceLabel || "Servicio especial" : nextService.label;
-    if (saving || conflict || draft || reviewing) return;
+    if (saving || conflict || collision || !schedule.time || reviewing) return;
+    setSaveError("");
     setSaving(true);
     try {
-      await onSubmit({ ...schedule, serviceLabel: label, type: label, time: special ? schedule.time : nextService.time, isSpecialService:special || schedule.isSpecialService },planExtra);
-      sessionStorage.removeItem(draftKey);
-    } catch {
+      await onSubmit({ ...schedule, serviceLabel: label, type: label, isSpecialService:special || schedule.isSpecialService },planExtra,()=>{
+        published.current=true;
+        try { localStorage.removeItem(draftKey); } catch { /* Storage disabled. */ }
+      });
+    } catch (error) {
       setSaving(false);
-      setSaveError("No se pudo confirmar el guardado. Revisa la conexión antes de reintentar.");
+      if (error.existing) setRemoteClash(error.existing);
+      else setSaveError(error.stale ? "El servicio cambió. Vuelve a abrirlo para ver los cambios." :
+        "No se pudo confirmar el guardado. Revisa la conexión antes de reintentar.");
     }
   };
 
@@ -256,19 +275,8 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
           <button key={id} type="button" className="min-h-10 rounded-lg text-sm font-semibold text-ink hover:bg-white focus-visible:bg-white dark:hover:bg-white/10 dark:focus-visible:bg-white/10" onClick={() => { if (id!=="search") setPreview(false); jumpTo(id); }}>{label}</button>
         )}
       </div>
-      <div ref={editorBody} className="schedule-editor-body min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1">
-        {draft?.data && <div className="rounded-xl bg-brass/10 p-3 text-sm">
-          <p className="mb-2">Borrador de esta pestaña · {draft.data.date} · {draft.data.songs?.length} {draft.data.songs?.length === 1 ? "canto" : "cantos"}</p>
-          {initialSchedule.id && draft.base !== baseline.current ? <p>El servicio cambió desde este borrador. Revisa la versión actual.</p> :
-          <Button variant="secondary" onClick={() => {
-            setSchedule(draft.data);
-            const leader = draft.data.leader || "";
-            setLeaderChoice(leader && !worshipLeaders.includes(leader) ? "Otro" : leader);
-            setManualLeader(worshipLeaders.includes(leader) ? "" : leader);
-            setDraft(null);
-          }}>Recuperar</Button>}
-          <Button variant="subtle" onClick={() => { sessionStorage.removeItem(draftKey); setDraft(null); }}>Descartar borrador</Button>
-        </div>}
+      <div ref={editorBody} inert={saving ? true : undefined} className="schedule-editor-body min-h-0 space-y-3 overflow-y-auto overscroll-contain pr-1">
+        {!initialSchedule.date && !resume && <p className="text-sm">Elige una nueva fecha. Se copió el orden sin notas ni avisos anteriores.</p>}
         <section data-step="service" tabIndex={-1} className="rounded-2xl border border-ink/10 bg-white p-3 sm:p-4">
           <h3 className="mb-3 font-bold text-ink">Datos del servicio</h3>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 [&>label]:min-w-0">
@@ -292,7 +300,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
               </Select>
             </Field>}
             <Field label={service.special || service.value === "especial" ? "Hora manual" : "Hora automática"}>
-              <Input type="time" value={schedule.time || ""} disabled={!(service.special || service.value === "especial")} onChange={(event) => update("time", event.target.value)} />
+              <Input type="time" required value={schedule.time || ""} disabled={!(service.special || service.value === "especial")} onChange={(event) => update("time", event.target.value)} />
             </Field>
             <Field label="Líder de adoración">
               <Select value={leaderChoice} onChange={(event) => updateLeader(event.target.value)}>
@@ -372,7 +380,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
                 >
                   <span>
                     <span className="block font-semibold text-ink">{song.title}</span>
-                    {guided && plan.hasMatches && <span className="block text-xs font-semibold text-ink dark:!text-white">{suggestion?.reason}</span>}
+                    {guided && !link && plan.hasMatches && <span className="block text-xs font-semibold text-ink dark:!text-white">{suggestion?.reason}</span>}
                     {schedule.date && <RotationDates history={history} scope={rotation.scope} id={song.id} latest={latest} nearby={nearby}/>}
                     <span className="text-xs text-ink/55">{song.mainTheme || "Sin tema"} · {capoText}</span>
                     {getOutstandingSongFollowUps(song.id, schedules, schedule).length ? <span className="mt-1 block text-xs font-bold text-amber-700 dark:text-amber-300">Tiene un pendiente del uso anterior</span> : null}
@@ -436,7 +444,11 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
                   </div>
                 </div>
                 <Input aria-label={"Título del canto " + (index+1)} className="font-semibold" value={song.titleSnapshot} onChange={event => updateSong(index,"titleSnapshot",event.target.value)} />
-                <Textarea className="!min-h-11 resize-y" rows={song.notes?.length > 44 ? 2 : 1} aria-label={"Notas del canto " + (index+1)} value={song.notes || ""} onChange={event => updateSong(index,"notes",event.target.value)} placeholder="Notas del canto" />
+                {songs.find(item=>item.id===song.songId)?.internalNotes && <details className="text-sm">
+                  <summary className="cursor-pointer font-semibold">Nota del repertorio</summary>
+                  <p className="whitespace-pre-wrap">{songs.find(item=>item.id===song.songId).internalNotes}</p>
+                </details>}
+                <Textarea className="!min-h-11 resize-y" rows={song.notes?.length > 44 ? 2 : 1} value={song.notes || ""} onChange={event => updateSong(index,"notes",event.target.value)} placeholder="Solo para este servicio" aria-label={"Nota del servicio para "+song.titleSnapshot} />
                 {(nearby.has(song.songId) || latest.get(song.songId)?.days <= 30) && <div className="col-span-full space-y-2">
                   <RotationHint use={latest.get(song.songId)} nearby={nearby.get(song.songId)} />
                   <Select aria-label={"Motivo de repetición de " + song.titleSnapshot} value={song.repeatReason || ""} onChange={e => updateSong(index,"repeatReason",e.target.value)}>
@@ -450,10 +462,7 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
               </div>
             )}
           </SortableList>
-          {check && <details className="my-3 rounded-xl bg-ink/5 p-3 dark:bg-white/10">
-            <summary className="cursor-pointer text-sm font-bold">Revisión automática · {check.score===100 ? "Listo" : check.score+"% de preparación"}</summary>
-            <ServiceReviewPanel review={check} compact/>
-          </details>}
+          <ServiceIssues review={check} />
         </section>
         </div>
 
@@ -462,15 +471,22 @@ function ScheduleForm({ initialSchedule, songs, schedules, settings, onSubmit, o
         </Field>
       </div>
 
-      {(conflict || saveError) && <p role="alert" className="text-sm font-bold text-red-700 dark:text-red-300">{conflict ? "El servicio cambió durante la edición. Vuelve a abrirlo antes de guardar." : saveError}</p>}
+      {collision && <div role="alert" className="flex flex-wrap items-center justify-between rounded-xl bg-brass/15 px-3 text-sm">
+        <span>Ya hay un servicio el {formatDate(schedule.date)} a las {schedule.time}.</span>
+        {collision.id && <Button variant="subtle" onClick={()=>onOpenExisting(collision,fromList ? schedule.songs : [],draftKey)}>
+          {fromList ? "Agregar al existente" : "Editar existente"}
+        </Button>}
+      </div>}
+      {storageError && <p role="alert" className="text-sm">No se pudo guardar el borrador en este dispositivo. Evita cerrar esta ventana.</p>}
+      {!saving && (conflict || saveError) && <p role="alert" className="text-sm font-bold text-red-700 dark:text-red-300">{conflict ? "El servicio cambió durante la edición. Vuelve a abrirlo antes de guardar." : saveError}</p>}
       <div className="mt-2 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-ink/10 bg-stonewash pt-2 max-sm:[&>button]:px-2">
         {reviewing ? <Button className="w-full" disabled={!proposed.length} onClick={()=>applyProposal(proposed)}>
           {schedule.songs.length ? "Agregar al orden" : "Usar propuesta"} · {proposed.length}
         </Button> : <>
-        {savedHere && <small className="mr-auto max-sm:w-full max-sm:text-right">Borrador en esta pestaña</small>}
-        {undo && <Button variant="subtle" onClick={() => { setSchedule(s => ({...s,songs:undo})); setUndo(null); }}>Deshacer</Button>}
-        <Button variant="secondary" onClick={onCancel}>Cancelar</Button>
-        <Button type="submit" isLoading={saving} disabled={Boolean(conflict || draft)} aria-label="Guardar programación">Guardar<span className="hidden sm:inline">programación</span></Button>
+        {savedHere && !storageError && <small className="mr-auto">{undo?.length>schedule.songs.length ? "Canto quitado" : "Borrador local"}</small>}
+        {undo && <Button disabled={saving} variant="subtle" onClick={() => { setSchedule(s => ({...s,songs:undo})); setUndo(null); }}>Deshacer</Button>}
+        <Button variant="secondary" onClick={onCancel} disabled={saving}>{savedHere ? "Cerrar" : "Cancelar"}</Button>
+        <Button type="submit" isLoading={saving} disabled={Boolean(conflict || collision || !schedule.date || !schedule.time)} aria-label="Guardar programación">Guardar<span className="hidden sm:inline">programación</span></Button>
         </>}
       </div>
     </form>
@@ -707,15 +723,16 @@ function ScheduleCard({
             <span className="rounded-full bg-brass/12 px-3 py-1 text-xs font-bold text-brass">{schedule.serviceLabel || schedule.type}</span>
           </div>
           <p className="mt-1 text-sm text-ink/55">{schedule.time || "Sin hora"} · {schedule.leader || "Sin líder de adoración"}</p>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-ink/62">{schedule.generalNotes || "Sin notas generales."}</p>
-        </div> : (
+          <p className="mt-3 max-w-3xl text-sm leading-6 text-ink/62">{schedule.generalNotes}</p>
+        </div> : schedule.generalNotes && (
           <div>
             <p className="text-xs font-black uppercase tracking-wide text-ink/45">Notas generales</p>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-ink/62">{schedule.generalNotes || "Sin notas generales."}</p>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-ink/62">{schedule.generalNotes}</p>
           </div>
         )}
         <div className="flex flex-wrap gap-2">
           <Link data-tour="service-view" className="inline-flex min-h-11 items-center rounded-xl bg-ink px-4 font-semibold text-white dark:bg-brass dark:!text-black" to={"/programacion?view=servicio&schedule="+encodeURIComponent(schedule.id)}>Abrir servicio</Link>
+          {schedule.songs?.length>0 && <Link className="inline-flex min-h-11 items-center rounded-xl border border-ink/15 px-3 font-semibold dark:border-white/30" to={"/programacion?view=servicio&ensayar=1&schedule="+encodeURIComponent(schedule.id)}>Ensayar</Link>}
           {canEdit && <Button variant="secondary" onClick={()=>onEdit(schedule)}><Edit3 size={16}/>Editar</Button>}
           {(canEdit || canDelete) && <details className="w-full">
             <summary className="cursor-pointer py-2 text-sm font-semibold">Más opciones</summary>
@@ -776,7 +793,7 @@ function ScheduleCard({
               </div>
               <span className="rounded-xl bg-white px-3 py-1 text-sm font-bold text-ink">{song.keyWithCapo || song.mainKey || "--"}</span>
             </div>
-            <p className="mt-1 text-sm text-ink/55">{song.notes || "Sin notas"}</p>
+            {song.notes && <p className="mt-1 text-sm text-ink/70">{song.notes}</p>}
             <SongFollowUpNotice issues={getOutstandingSongFollowUps(song.songId, schedules, schedule).slice(0, 1)} />
           </div>
         ))}
@@ -798,7 +815,6 @@ export function Schedules() {
     settings,
     saveSchedule,
     deleteSchedule,
-    duplicateSchedule,
     saveServiceFollowUp,
     closeScheduleService,
     savePlannedNewSong,
@@ -815,6 +831,19 @@ export function Schedules() {
   }, [navigationStorageKey]);
   const [editingSchedule, setEditingSchedule] = useState(null);
   const [newScheduleDraft, setNewScheduleDraft] = useState(null);
+  const [resume,setResume]=useState(null);
+  const publishing=useRef(false);
+  const [savedPlans,setSavedPlans]=useState([]);
+  const draftUser=profile?.uid || profile?.email || "demo";
+  useEffect(()=>{
+    if (!canEdit || editingSchedule || newScheduleDraft) return;
+    const refresh=()=>{
+      try { setSavedPlans(readDrafts(localStorage,draftUser)); } catch { setSavedPlans([]); }
+    };
+    refresh();
+    window.addEventListener("storage",refresh);
+    return ()=>window.removeEventListener("storage",refresh);
+  },[canEdit,draftUser,editingSchedule,newScheduleDraft]);
   const [plannedNewSongDraft, setPlannedNewSongDraft] = useState(null);
   const [specialProgramSchedule, setSpecialProgramSchedule] = useState(null);
   const [programDraft, setProgramDraft] = useState([]);
@@ -859,8 +888,7 @@ export function Schedules() {
       if (canEdit && (action==="edit" || action==="duplicate")) {
         if (action==="edit") setEditingSchedule(schedule);
         else {
-          const {id,createdAt,updatedAt,createdBy,updatedBy,...copy}=schedule;
-          setNewScheduleDraft({...copy,date:""});
+          setNewScheduleDraft(scheduleCopy(schedule));
         }
         const params=new URLSearchParams(searchParams);
         params.delete("action");
@@ -964,6 +992,8 @@ export function Schedules() {
   };
 
   const closeModal = () => {
+    if (publishing.current) return;
+    setResume(null);
     setFromList("");
     setEditingSchedule(null);
     setNewScheduleDraft(null);
@@ -1061,6 +1091,31 @@ export function Schedules() {
             </Button>
           </div>
         )}
+        {canEdit && savedPlans.length>0 && <details className="mt-3 rounded-xl bg-ink/5 p-3 dark:bg-white/10">
+          <summary className="cursor-pointer text-sm font-semibold">Borradores en este dispositivo · {savedPlans.length}</summary>
+          {savedPlans.map(row=>{
+            const original=row.data.id && schedules.find(item=>item.id===row.data.id);
+            const stale=row.data.id && (!original || draftVersion(original)!==row.base);
+            return <div key={row.key} className="mt-2 flex flex-wrap items-center gap-1 border-t border-ink/10 pt-2 text-sm">
+              <div className="mr-auto">
+                <strong>{row.data.date ? formatDate(row.data.date) : "Sin fecha"} · {row.data.time}</strong>
+                <p>{row.data.serviceLabel} · {row.data.songs.length} {row.data.songs.length===1 ? "canto" : "cantos"}</p>
+                {stale && <p>El original cambió o se eliminó. Puedes recuperar el borrador como otra programación.</p>}
+              </div>
+              <Button variant="secondary" onClick={()=>{
+                if(original && !stale) setEditingSchedule(original);
+                else setNewScheduleDraft(newProgram(row.data.date,settings));
+                const {id,...data}=row.data;
+                setResume(stale ? {...row,data:{...data,date:""}} : row);
+              }}>{stale ? "Abrir como copia" : "Continuar"}</Button>
+              <Button variant="subtle" onClick={()=>{
+                if(!confirm("¿Descartar este borrador local?")) return;
+                localStorage.removeItem(row.key);
+                setSavedPlans(readDrafts(localStorage,draftUser));
+              }}>Descartar</Button>
+            </div>;
+          })}
+        </details>}
         <div className="view-tabs mt-4" role="group" aria-label="Ver programaciones">
           {[
             ["calendar", "Calendario"],
@@ -1211,17 +1266,14 @@ export function Schedules() {
               canEdit={canEdit}
               canDelete={canDelete}
               onEdit={setEditingSchedule}
-              onDuplicate={duplicateSchedule}
+              onDuplicate={source=>setNewScheduleDraft(scheduleCopy(source))}
               onDelete={deleteSchedule}
               onEditSpecialProgram={openSpecialProgramEditor}
               onViewSpecialProgram={viewSpecialProgram}
               onPrintSpecialProgram={printSpecialProgram}
               onPrintSpecialProgramFourUp={printSpecialProgramFourUp}
             />
-          {selectedReview && <details className="rounded-xl bg-ink/5 p-3 dark:bg-white/10">
-            <summary className="cursor-pointer font-semibold">Revisión · {selectedReview.score}% de preparación</summary>
-            <ServiceReviewPanel review={selectedReview} />
-          </details>}
+          <ServiceIssues review={selectedReview} />
 
           <details className="rounded-xl bg-ink/5 p-3 dark:bg-white/10">
             <summary className="cursor-pointer font-semibold">Observaciones del servicio</summary>
@@ -1236,17 +1288,29 @@ export function Schedules() {
 
       ) : null}
 
-      <Modal open={Boolean(newScheduleDraft) || Boolean(editingSchedule)} title={editingSchedule ? "Editar programación" : "Nueva programación"} onClose={closeModal} wide>
-        <ScheduleForm fromList={fromList}
+      <Modal open={Boolean(newScheduleDraft) || Boolean(editingSchedule)} title={editingSchedule ? "Editar programación" : resume ? "Continuar borrador" : newScheduleDraft && !newScheduleDraft.date ? "Duplicar programación" : "Nueva programación"} onClose={closeModal} wide>
+        <ScheduleForm key={(editingSchedule?.id || "new")+":"+(resume?.key || "")} fromList={fromList} resume={resume}
+          onOpenExisting={(existing,additions,key)=>{
+            closeModal();
+            setEditingSchedule(existing);
+            const entries=existing.songs || [];
+            const extra=additions.filter(song=>!entries.some(e=>e.songId===song.songId));
+            if(extra.length) setResume({key,data:{songs:[...entries,...extra]}});
+          }}
           initialSchedule={editingSchedule || newScheduleDraft || blankSchedule}
           songs={songs}
           schedules={schedules}
           settings={settings}
           onCancel={closeModal}
-          onSubmit={async (schedule,planExtra) => {
-            await saveSchedule(schedule);
+          onSubmit={async (schedule,planExtra,clearDraft) => {
+            if(publishing.current) return;
+            publishing.current=true;
+            let id;
+            try { id=await saveSchedule(schedule); }
+            finally { publishing.current=false; }
+            clearDraft();
             closeModal();
-            setSearchParams({date:schedule.date},{replace:true});
+            setSearchParams({date:schedule.date,schedule:id},{replace:true});
             if(planExtra){
               const serviceType=({"domingo-manana":"domingo_am","domingo-tarde":"domingo_pm","miercoles-oracion":"miercoles","especial":"especial"})[schedule.serviceType] || "otro";
               setPlannedNewSongDraft({...blankPlannedNewSong,plannedDate:schedule.date,serviceType});

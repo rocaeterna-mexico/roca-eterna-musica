@@ -1,13 +1,14 @@
 {
-  "version": "1.0.60",
-  "displayVersion": "2.1.0",
-  "buildVersion": "1.0.60",
-  "releaseId": "2026-12-28-musica-210",
+  "version": "1.0.61",
+  "displayVersion": "2.2.0",
+  "buildVersion": "1.0.61",
+  "releaseId": "2026-12-28-musica-220",
   "date": "2026-12-28",
   "critical": false,
   "silent": false,
   "changes": [
-    "Filtra cantos por meses y tipo de servicio sin perder tu selección.",
-    "Al abrir un servicio verás primero su encabezado."
+    "Continúa borradores en este dispositivo y revisa horarios ocupados antes de guardar.",
+    "Las notas del servicio quedan separadas del repertorio.",
+    "Ensaya desde el calendario y agrega cantos sin uso a Mi lista desde Estadísticas."
   ]
 }

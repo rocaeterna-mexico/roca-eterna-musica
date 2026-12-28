@@ -965,10 +965,9 @@ export function Songs() {
             <Button variant={onlyFav ? "primary" : "subtle"} aria-label={"Favoritos · " + favorites.size} title="Favoritos" className="!px-3" aria-pressed={onlyFav} onClick={()=>setOnlyFav(!onlyFav)}>{onlyFav ? "★ Favoritos ×" : "★ " + favorites.size}</Button>
           </div>
         </div>
-        <RotationFilters value={rotation} onChange={setRotation} count={filteredSongs.length} showSort={false}/>
-        <RepertoireConsult initialRotation={{...rotation,sort:order==="uses"?"default":order}} songs={songs} schedules={schedules} selection={selection} canEdit={canEdit} initial={new URLSearchParams(location.search).has("consulta")}/>
-        {!isViewer && <details className="mt-2">
-          <summary className="w-fit cursor-pointer py-2 text-sm font-semibold text-ink/70">Más filtros {Object.keys(filters).some(k => k !== "query" && filters[k]) && "· activos"}</summary>
+        <RotationFilters value={rotation} onChange={setRotation} count={filteredSongs.length} showSort={false}
+          moreActive={Object.keys(filters).some(k=>k!=="query" && filters[k])}>
+          {!isViewer && <>
           <div className="mt-2 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <Select value={filters.category} onChange={(event) => setFilter("category", event.target.value)}>
             <option value="">Todas las categorías</option>
@@ -994,6 +993,10 @@ export function Songs() {
               <option value="">Todos los capos</option>
               {capoOptions.map((capo) => <option key={capo} value={capo}>Capo {capo}</option>)}
             </Select>
+          </div>
+          <details className="my-3">
+            <summary className="cursor-pointer py-2 font-semibold">Revisión y archivos</summary>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <Select value={filters.music} onChange={(event) => setFilter("music", event.target.value)}>
               <option value="">Revisión musical</option>
               {REVIEW_STATUSES.map((status) => <option key={status}>{status}</option>)}
@@ -1052,11 +1055,14 @@ export function Songs() {
               <option value="complete">Completos</option>
             </Select>
           </div>
-        </details>}
+          </details>
+          </>}
+        </RotationFilters>
+        <RepertoireConsult initialList={new URLSearchParams(location.search).has("lista")} initialRotation={{...rotation,sort:order==="uses"?"default":order}} songs={songs} schedules={schedules} selection={selection} canEdit={canEdit} initial={new URLSearchParams(location.search).has("consulta")}/>
 
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-2 empty:hidden">
-            {Object.values(filters).some(Boolean) && <Button variant="subtle" onClick={clearSmartRouteFilter}>
+            {(rotation.period || rotation.scope || Object.values(filters).some(Boolean)) && <Button variant="subtle" onClick={clearSmartRouteFilter}>
               {filters.smartPresetLabel || filters.artist || "Limpiar filtros"} ×
             </Button>}
           </div>

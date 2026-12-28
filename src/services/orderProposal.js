@@ -5,7 +5,7 @@ import { profileFor } from "./theology.js";
 
 export function songEntry(s) {
   return {songId:s.id, titleSnapshot:s.title, keySnapshot:s.keyWithCapo || s.mainKey || "",
-    notes:s.internalNotes || "", pdfUrl:s.pdfPreviewUrl || s.pdfUrl || s.drivePdfUrl || s.chordsUrl || ""};
+    notes:"", pdfUrl:s.pdfPreviewUrl || s.pdfUrl || s.drivePdfUrl || s.chordsUrl || ""};
 }
 
 export function typicalLength(type) {

@@ -1,3 +1,4 @@
+import { occupiedService, serviceSlot } from "../services/scheduleEditing";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   addDoc,
@@ -7,6 +8,8 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  getDocsFromServer,
+  runTransaction,
   limit,
   onSnapshot,
   orderBy,
@@ -925,33 +928,21 @@ export function MusicDataProvider({ children }) {
     await logAuditEvent({ actionType: "delete", entityType: "planned_new_song", entityId: plannedSongId, entityName: before?.songTitle || "", summary: `Se quitó de la programación: ${before?.songTitle || plannedSongId}`, beforeData: before });
   };
 
-  const syncScheduleSongNotes = async (entries = [], previousEntries = null) => {
-    const changes = entries
-      .map((entry) => {
-        const song = songs.find((item) => item.id === entry.songId);
-        const previous = previousEntries?.find((item) => item.songId === entry.songId);
-        if (previousEntries && String(previous?.notes || "") === String(entry.notes || "")) return null;
-        if (!song || String(song.internalNotes || "") === String(entry.notes || "")) return null;
-        return { songId: song.id, internalNotes: entry.notes || "" };
-      })
-      .filter(Boolean);
-    if (!changes.length) return;
-    if (useLocal) {
-      setSongs((current) => current.map((song) => {
-        const change = changes.find((item) => item.songId === song.id);
-        return change ? { ...song, internalNotes: change.internalNotes } : song;
-      }));
-      return;
-    }
-    const batch = writeBatch(db);
-    changes.forEach(({ songId, internalNotes }) => {
-      batch.update(doc(db, "songs", songId), { internalNotes, updatedAt: serverTimestamp() });
-    });
-    await batch.commit();
-  };
-
   const saveSchedule = async (schedule) => {
     const before = schedule.id ? schedules.find((item) => item.id === schedule.id) : null;
+    const slot=serviceSlot(schedule);
+    if(!slot) throw new Error("Falta la fecha o la hora.");
+    const checkSlot=rows=>{
+      const existing=occupiedService(schedule,rows);
+      if (existing) throw Object.assign(new Error("Horario ocupado"),{existing});
+    };
+    if(!before || slot!==serviceSlot(before)){
+      checkSlot(schedules);
+      if(!useLocal){
+        const day=await getDocsFromServer(query(collection(db,"schedules"),where("date","==",schedule.date)));
+        checkSlot(day.docs.map(withId));
+      }
+    }
     const scheduleChange = before ? buildScheduleChange(before, { ...before, ...schedule, songs: schedule.songs || [] }) : null;
     const payload = {
       ...schedule,
@@ -977,29 +968,46 @@ export function MusicDataProvider({ children }) {
         ]);
         notifyScheduleCreatedBestEffort(payload, id);
         logAuditEventBestEffort({ actionType: "create", entityType: "schedule", entityId: id, entityName: payload.serviceLabel || payload.date, summary: `Programación creada: ${payload.serviceLabel || payload.date}`, afterData: payload });
-        await syncScheduleSongNotes(payload.songs || [], before?.songs || null);
+
         return id;
       }
-      await syncScheduleSongNotes(payload.songs || [], before?.songs || null);
+
       return schedule.id;
     }
 
     if (schedule.id) {
       const { id, ...data } = payload;
-      await updateDoc(doc(db, "schedules", id), data);
+      await runTransaction(db,async tx=>{
+        const ref=doc(db,"schedules",id);
+        const snap=await tx.get(ref);
+        if(!snap.exists() || withId(snap).updatedAt!==before?.updatedAt) {
+          throw Object.assign(new Error("El servicio cambió durante la edición."),{stale:true});
+        }
+        tx.update(ref,data);
+      });
       notifyScheduleUpdatedBestEffort(payload, id, scheduleChange);
-      await logAuditEvent({ actionType: "update", entityType: "schedule", entityId: id, entityName: data.serviceLabel || data.date, summary: `Programación editada: ${data.serviceLabel || data.date}`, beforeData: before, afterData: data });
-      await syncScheduleSongNotes(payload.songs || [], before?.songs || null);
+      logAuditEventBestEffort({ actionType: "update", entityType: "schedule", entityId: id, entityName: data.serviceLabel || data.date, summary: `Programación editada: ${data.serviceLabel || data.date}`, beforeData: before, afterData: data });
+
       return id;
     } else {
-      const created = await addDoc(collection(db, "schedules"), {
-        ...payload,
-        createdAt: serverTimestamp(),
-        createdBy: profile.uid
+      // Two editors creating the same slot contend on the same document.
+      // Never overwrite a service moved away from its original time.
+      const created = await runTransaction(db,async tx=>{
+        for(let i=0;i<50;i++){
+          const ref=doc(db,"schedules","service-"+slot+(i?"-"+i:""));
+          const snap=await tx.get(ref);
+          if(snap.exists()){
+            checkSlot([withId(snap)]);
+            continue;
+          }
+          tx.set(ref,{...payload,createdAt:serverTimestamp(),createdBy:profile.uid});
+          return ref;
+        }
+        throw new Error("No se pudo reservar el horario.");
       });
       notifyScheduleCreatedBestEffort(payload, created.id);
       logAuditEventBestEffort({ actionType: "create", entityType: "schedule", entityId: created.id, entityName: payload.serviceLabel || payload.date, summary: `Programación creada: ${payload.serviceLabel || payload.date}`, afterData: payload });
-      await syncScheduleSongNotes(payload.songs || [], before?.songs || null);
+
       return created.id;
     }
   };
@@ -1070,7 +1078,7 @@ export function MusicDataProvider({ children }) {
             titleSnapshot: newSong.title,
             keySnapshot: newSong.keyWithCapo || newSong.mainKey || "",
             pdfUrl: newSong.pdfPreviewUrl || newSong.pdfUrl || newSong.drivePdfUrl || newSong.chordsUrl || "",
-            notes: entry.notes || newSong.internalNotes || ""
+            notes: ""
           }
         : entry
     ));
@@ -1168,15 +1176,6 @@ export function MusicDataProvider({ children }) {
       summary: `Servicio cerrado: ${before.serviceLabel || before.date}`,
       beforeData: before,
       afterData: updated
-    });
-  };
-
-  const duplicateSchedule = async (schedule) => {
-    const { id, ...copy } = schedule;
-    await saveSchedule({
-      ...copy,
-      date: "",
-      generalNotes: `${schedule.generalNotes || ""}`.trim()
     });
   };
 
@@ -1552,7 +1551,6 @@ export function MusicDataProvider({ children }) {
       saveServiceFollowUp,
       closeScheduleService,
       deleteSchedule,
-      duplicateSchedule,
       saveUser,
       removeUserAccess,
       saveSettings,

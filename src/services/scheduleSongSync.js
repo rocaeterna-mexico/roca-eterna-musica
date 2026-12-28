@@ -5,7 +5,7 @@ import {
   getSongSpotifyUrl,
   getSongYoutubeUrl,
   normalizeSong
-} from "./songUtils";
+} from "./songUtils.js";
 
 export function createSongLookup(songs = []) {
   return new Map((Array.isArray(songs) ? songs : []).map((song) => [song.id, song]));
@@ -36,7 +36,8 @@ export function resolveScheduledSong(entry = {}, songsOrLookup = [], keyPreferen
     capo: Number(song.capo || 0),
     keyWithCapo: song.keyWithCapo || song.mainKey || "",
     hasKeyChange: Boolean(song.hasKeyChange),
-    notes: song.internalNotes || "",
+    notes: entry.notes || "",
+    repertoireNotes: liveSong?.internalNotes || "",
     pdfUrl: liveSong ? getSongPdfUrl(song) : entry.pdfUrl || getSongPdfUrl(song),
     previewUrl: liveSong
       ? getSongPreviewUrl(song) || getSongPdfUrl(song)
